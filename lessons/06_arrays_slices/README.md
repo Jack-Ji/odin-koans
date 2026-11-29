@@ -12,6 +12,7 @@
 ## 对应资料
 
 - [Odin Overview — Fixed arrays](https://odin-lang.org/docs/overview/#fixed-arrays)
+- [Odin Overview — Array programming](https://odin-lang.org/docs/overview/#array-programming)
 - [Odin Overview — Slices](https://odin-lang.org/docs/overview/#slices)
 - [Odin Overview — Dynamic arrays](https://odin-lang.org/docs/overview/#dynamic-arrays)
 - [Odin Overview — Dynamic N fixed capacity dynamic array](https://odin-lang.org/docs/overview/#dynamic-nt-fixed-capacity-dynamic-array)

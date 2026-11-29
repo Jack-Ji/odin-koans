@@ -7,12 +7,16 @@
 - 枚举、显式序号、枚举的 `min`/`max` 与迭代
 - 枚举数组
 - `bit_set` 的并、交、差、对称差、成员判断与 `card`
+- `cast` 类型转换、`transmute` 位重解释、数组逐元素转换
+- `#no_nil` union 与“必定有值”的建模
 - `Maybe(T)` 与 `.?` / `or_else`
 
 ## 对应资料
 
 - [Odin Overview — Basic types](https://odin-lang.org/docs/overview/#basic-types)
 - [Odin Overview — Type alias / Distinct types](https://odin-lang.org/docs/overview/#type-alias)
+- [Odin Overview — Type conversion: cast / transmute](https://odin-lang.org/docs/overview/#type-conversion)
+- [Odin Documentation — `#no_nil`](https://odin-lang.org/docs/directives/#no_nil)
 - [Odin Overview — Enumerations](https://odin-lang.org/docs/overview/#enumerations)
 - [Odin Overview — Bit sets](https://odin-lang.org/docs/overview/#bit-sets)
 - [Odin Overview — Useful idioms: Maybe(T)](https://odin-lang.org/docs/overview/#maybet)

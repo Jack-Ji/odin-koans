@@ -5,7 +5,7 @@
 - 隐式参数多态：`$T` 与类型推断
 - 显式 `typeid` 参数：`zero_of :: proc($T: typeid) -> T`
 - 泛型结构体 `Pair($A, $B)`
-- `where` 子句与 `intrinsics.type_is_*` 约束
+- `where` 子句、`intrinsics.type_is_*` 约束与类型等价约束
 - 类型特化：`$S/[]$E`
 - 编译期常量参数 `$N`
 - `any` / `typeid` / 类型擦除与类型 switch
@@ -14,6 +14,7 @@
 ## 对应资料
 
 - [Odin Overview — Parametric polymorphism](https://odin-lang.org/docs/overview/#parametric-polymorphism)
+- [Odin Overview — Implicit parametric polymorphism](https://odin-lang.org/docs/overview/#implicit-parametric-polymorphism)
 - [Odin Overview — where clauses](https://odin-lang.org/docs/overview/#where-clauses)
 - [Odin Overview — typeid type](https://odin-lang.org/docs/overview/#typeid-type)
 - [Odin Overview — any type](https://odin-lang.org/docs/overview/#any-type)

@@ -38,9 +38,10 @@ context.random_generator // 随机源
 | 包 | 典型用途 | 章节 |
 |---|---|---|
 | `core:fmt` | 格式化输出、构造字符串、写 Writer | 14 |
-| `core:io` | Reader/Writer/Stream 抽象，格式化/复制工具 | 14 |
+| `core:io` | Reader/Writer/Stream 抽象，格式化/复制工具 | 14/25 |
 | `core:os` | 文件、目录、环境变量、参数、临时文件、进程 | 14 |
-| `core:bufio` | 带缓冲的读写、Scanner 逐行/逐词扫描 | 14 |
+| `core:bufio` | 带缓冲的读写、Scanner 逐行/逐词扫描 | 14/25 |
+| `core:flags` | 命令行解析、位置参数、必填校验、用法生成 | 24 |
 | `core:path/filepath`, `core:path/slashpath` | 跨平台路径处理 vs URL/固定斜杠 | 14 |
 | `core:bytes` | []byte 搜索/切分/Buffer | 15 |
 | `core:time` | 时刻、时长、日期、Stopwatch、RFC3339/ISO8601 | 18 |
@@ -54,8 +55,8 @@ context.random_generator // 随机源
 | `core:strconv` | 数字/布尔解析与无分配格式化 | 15 |
 | `core:unicode`, `core:unicode/utf8`, `/utf16` | 字符分类、大小写、编解码 | 08/15 |
 | `core:fmt` | `%v`/`%q`/宽度/精度/参数下标 | 14 |
-| `core:text/match`, `core:text/regex`, `core:text/scanner` | 模式匹配与词法分析 | 延伸 |
-| `core:text/table` | 终端表格 | 延伸 |
+| `core:text/match`, `core:text/regex`, `core:text/scanner` | 模式匹配、捕获、词法分析 | 26 |
+| `core:text/table` | 终端表格、对齐、HTML/Markdown | 26 |
 
 ### 2.3 集合、数学与算法
 
@@ -65,7 +66,8 @@ context.random_generator // 随机源
 | `core:sort` | 通用 Interface 排序 | 16 |
 | `core:container/queue` | 双端队列、BFS、任务队列 | 16 |
 | `core:container/priority_queue` | 调度器、Dijkstra | 16 |
-| `core:container/avl`, `rbtree`, `lru`, `pool`, `handle_map` | 专用容器 | 延伸 |
+| `core:container/avl`, `rbtree`, `lru`, `pool`, `small_array` | 专用容器、缓存、对象池 | 31 |
+| `core:container/handle_map` | 句柄表 | 延伸 |
 | `core:math` | 三角/指数/取整/插值 | 16 |
 | `core:math/rand` | 可复现随机生成器、分布、shuffle/perm | 16 |
 | `core:math/big` | 任意精度整数 | 延伸 |
@@ -79,12 +81,13 @@ context.random_generator // 随机源
 | `core:encoding/json` | 配置、API、存档；结构体标签/动态 Value | 17 |
 | `core:encoding/base64`, `hex`, `base32` | 二进制到文本 | 17 |
 | `core:encoding/csv` | 表格导入导出 | 17 |
-| `core:encoding/endian`, `varint`, `uuid` | 二进制协议、ID | 延伸 |
+| `core:encoding/endian`, `varint`, `uuid` | 二进制协议、变长整数、ID | 30 |
 | `core:encoding/xml`, `ini`, `cbor` | 其它格式 | 延伸 |
-| `core:crypto/*` | 哈希、HMAC、AES、ChaCha20、SHA、TLS、X25519… | 延伸 |
-| `core:hash/xxhash` | 快速哈希 | 延伸 |
-| `core:compress/*` | deflate/gzip/zlib/lz4/xz/bzip2 | 延伸 |
-| `core:archive/*` | tar/zip/7z | 延伸 |
+| `core:crypto/*` | 哈希、HMAC、AES、ChaCha20、SHA、TLS、X25519… | 27 |
+| `core:hash/xxhash` | 快速非加密哈希 | 27 |
+| `core:compress/*` | deflate/gzip/zlib/lz4/xz/bzip2 | 28 |
+| `core:archive/*` | tar/zip/7z | 28 |
+| `core:image/png`, `core:image/qoi` | 图像编解码、像素布局 | 30 |
 
 ### 2.5 并发与测试
 
@@ -100,11 +103,12 @@ context.random_generator // 随机源
 
 | 包 | 典型用途 | 章节 |
 |---|---|---|
-| `core:mem` | 分配器、arena、tracking、virtual 内存 | 10 |
+| `core:mem` | 分配器、arena、scratch、tracking、virtual 内存 | 10/31 |
 | `core:reflect` | 结构体字段、标签、类型信息 | 09/11 |
 | `core:simd` | SIMD 向量操作 | 22 |
 | `core:sys/*` | 平台系统调用绑定（Linux/Windows/Darwin…） | 延伸 |
-| `core:net`, `core:nbio` | 网络协议/非阻塞 I/O | 延伸 |
+| `core:net` | 地址、TCP/UDP、DNS、网络接口 | 29 |
+| `core:nbio` | 非阻塞 I/O | 延伸 |
 | `core:dynlib` | 动态库加载 | 延伸 |
 | `core:odin/*` | 用 Odin 写的 Odin 解析器/格式化工具 | 延伸 |
 
@@ -125,5 +129,7 @@ context.random_generator // 随机源
 2. `core:slice` / `sort` / `math` / `rand`：处理数据。
 3. `core:encoding/json` / `time` / `log`：写服务/配置。
 4. `core:thread` / `sync`：并发。
-5. `core:mem` / `reflect` / `intrinsics`：写高性能或基础设施。
-6. `vendor`：需要图形、音频、物理、脚本时再学。
+5. `core:flags` / `core:io` / `core:text`：写 CLI 与文本工具。
+6. `core:crypto` / `compress` / `archive` / `image` / `net`：协议与文件格式。
+7. `core:mem` / `reflect` / `intrinsics` / attributes：写高性能或基础设施。
+8. `vendor`：需要图形、音频、物理、脚本时再学。

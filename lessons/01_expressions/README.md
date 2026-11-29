@@ -8,12 +8,14 @@
 - `f32` / `f64` 与浮点精度
 - UTF-8 字符串的字节长度与 rune 数量
 - 三元表达式和 `type_of`
+- 内建过程 `min` / `max` / `clamp` / `abs` 的类型重载
 
 ## 对应资料
 
 - [Odin Overview — Literals](https://odin-lang.org/docs/overview/#literals)
 - [Odin Overview — Operators](https://odin-lang.org/docs/overview/#operators)
 - [Odin Overview — Basic types](https://odin-lang.org/docs/overview/#basic-types)
+- [Odin Overview — Built-in procedures](https://odin-lang.org/docs/overview/#built-in-procedures)
 - `odin doc core:unicode/utf8`
 
 ## 怎么练

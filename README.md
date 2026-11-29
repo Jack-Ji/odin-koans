@@ -7,10 +7,10 @@
 重新设计：每章是一个可独立编译/运行的测试包，每个 `@(test)` 是一个“公案”。
 把源码里的 `FILL_ME_IN` 补成正确值，直到测试全绿、标记清零。
 
-- **24 章 · 135 个公案 · 703 个待填空白**
+- **33 章 · 193 个公案 · 1085 个待填空白**
 - **3 个综合项目 · 8 个工具链/vendor 动手实验室**
 - 全部测试启用 per-test 内存跟踪，泄漏会失败
-- 覆盖语言、stdlib、base 运行时、测试、并发、工具链、数据导向、vendor
+- 覆盖语言语法、base/core 常用库、测试、并发、工具链、数据导向、vendor
 
 ## 快速开始
 
@@ -123,7 +123,21 @@ export PATH=/path/to/Odin:$PATH
 | [21](lessons/21_toolchain) | 工具链命令、`#config`、`#load`、构建标签 |
 | [22](lessons/22_data_oriented) | bit_field、SOA、matrix、SIMD、复数/四元数 |
 | [23](lessons/23_base_internals) | `base:builtin`、`base:intrinsics`、`base:runtime` |
-| [33](lessons/33_vendor) | stb image、miniaudio、raylib、microui（核心专题 24–32 待续） |
+
+### 第四部分 · `core` 常用库专题
+
+| # | 主题 |
+|---|---|
+| [24](lessons/24_core_flags) | `core:flags`：Odin/Unix 风格 CLI、位置参数、校验、帮助 |
+| [25](lessons/25_core_io) | `core:io` / `core:bufio`：自定义流、组合流、Scanner/Writer |
+| [26](lessons/26_core_text) | `core:text`：正则、词法扫描、Lua 模式、终端表格 |
+| [27](lessons/27_core_crypto) | `core:crypto` / `core:hash`：SHA-2、HMAC、xxHash、CSPRNG |
+| [28](lessons/28_core_compress) | `core:compress` / `core:archive`：zlib、gzip、ZIP、TAR |
+| [29](lessons/29_core_net) | `core:net`：地址解析、UDP/TCP 回环、socket 生命周期 |
+| [30](lessons/30_core_image_binary) | PNG、QOI、endian、varint、UUID |
+| [31](lessons/31_core_containers) | Small_Array、LRU、AVL、红黑树、对象池、Scratch |
+| [32](lessons/32_attributes) | Attributes 与 Directives：延迟清理、调用点信息、布局 |
+| [33](lessons/33_vendor) | stb image、miniaudio、raylib、microui |
 
 ## 综合项目
 
@@ -163,7 +177,7 @@ Vendor：stb PNG、miniaudio WAV、raylib 窗口。
 ```
 koans/
 ├── koans                  # 统一 runner
-├── lessons/               # 24 章，每章一个 Odin 包 + README（vendor 章编号 33）
+├── lessons/               # 33 章，每章一个 Odin 包 + README
 ├── projects/              # 3 个综合项目（含测试）
 ├── labs/                  # 8 个工具链/vendor 实验
 ├── docs/                  # 工具链/测试/base-core/vendor 指南
@@ -178,6 +192,8 @@ koans/
 - 第 19 章反过来：由测试定义契约，你来实现函数。
 - 第 21 章的 `#config` 默认值会被 `-define` 覆盖；实验中命令行 define 会
   改变测试结果，这是特性，不是 bug。
+- 第 24–32 章是 `core` 专题；建议先完成第 01–18 章，再按兴趣深入。
+- 网络章只使用 127.0.0.1 与端口 0，不依赖外部网络或固定端口。
 - vendor 章若报 STB/miniaudio 错误，先看 `./koans doctor` 并构建 vendor 库。
 - 不要跳过失败；失败信息通常直接指出“expected X, got Y”。
 

@@ -7,6 +7,7 @@
 - `new` / `new_clone` / `free`
 - 数组元素指针、数组指针与不支持指针算术的 `^T`
 - 多指针 `[^]T` 与 `raw_data`
+- `rawptr` / `uintptr` 转换与底层地址运算
 - `core:mem`：`alloc` / `free` / `copy` / `zero`
 - Arena 分配器与 `mem.Tracking_Allocator`
 - Odin 手动内存管理的应用背景
@@ -14,6 +15,7 @@
 ## 对应资料
 
 - [Odin Overview — Pointers](https://odin-lang.org/docs/overview/#pointers)
+- [Odin Overview — `raw_data`](https://odin-lang.org/docs/overview/#raw_data-procedure)
 - [Odin Overview — Multi-pointers](https://odin-lang.org/docs/overview/#multi-pointers)
 - [Odin Overview — Allocators](https://odin-lang.org/docs/overview/#allocators)
 - [Odin Overview — Tracking allocator](https://odin-lang.org/docs/overview/#tracking-allocator)

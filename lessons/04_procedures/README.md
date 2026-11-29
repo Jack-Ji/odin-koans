@@ -6,6 +6,8 @@
 - 默认参数、命名参数、可变参数与 `..slice` 展开
 - 过程类型与过程值（Odin 没有隐式函数重载）
 - 显式重载组（procedure group）
+- selector call 表达式 `x->f(args)`（等价于 `x.f(x, args)`）
+- 调用约定 `"odin"` / `"contextless"` 与 `#force_inline`
 - 递归
 
 ## 对应资料
@@ -15,6 +17,8 @@
 - [Odin Overview — Named results](https://odin-lang.org/docs/overview/#named-results)
 - [Odin Overview — Default values](https://odin-lang.org/docs/overview/#default-values)
 - [Odin Overview — Explicit procedure overloading](https://odin-lang.org/docs/overview/#explicit-procedure-overloading)
+- [Odin Overview — Calling conventions](https://odin-lang.org/docs/overview/#calling-conventions)
+- [Odin Overview — `->` selector call expressions](https://odin-lang.org/docs/overview/#-operator-selector-call-expressions)
 
 ## 怎么练
 

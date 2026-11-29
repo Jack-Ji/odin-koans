@@ -4,6 +4,7 @@
 
 - 结构体声明、字面量、零值、值复制与比较
 - 嵌套结构体与 `using` 字段提升
+- `using` 语句、子类型多态与 `#subtype` 字段
 - 内存布局：对齐填充、`#packed`、`size_of` / `offset_of`
 - 结构体标签与 `core:reflect` 读取标签
 - 带标签 union、类型断言、类型 switch
@@ -14,6 +15,8 @@
 - [Odin Overview — Struct directives](https://odin-lang.org/docs/overview/#struct-directives)
 - [Odin Overview — Struct field tags](https://odin-lang.org/docs/overview/#struct-field-tags)
 - [Odin Overview — Unions](https://odin-lang.org/docs/overview/#unions)
+- [Odin Overview — using statement / subtype polymorphism](https://odin-lang.org/docs/overview/#using-statement)
+- [Odin Documentation — `#subtype`](https://odin-lang.org/docs/directives/#subtype)
 - `odin doc core:reflect`
 
 ## 怎么练
