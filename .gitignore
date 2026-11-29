@@ -1,0 +1,20 @@
+# runner output
+.koans-build/
+
+# local builds
+build/
+projects/**/build/
+labs/*/build/
+
+# generated artifacts from labs/projects
+labs/05_foreign/adder.o
+labs/06_stb_image/stb_demo.png
+labs/07_miniaudio/koans_tone.wav
+*.exe
+*.wasm
+*.o
+*.obj
+
+# editor / OS
+.DS_Store
+*.swp

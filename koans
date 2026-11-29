@@ -1,0 +1,736 @@
+#!/usr/bin/env bash
+# Odin Koans runner.  Run ./koans help for usage.
+
+set -u
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+LESSONS_DIR="$ROOT/lessons"
+LABS_DIR="$ROOT/labs"
+BUILD_DIR="$ROOT/.koans-build"
+
+find_odin() {
+	if [[ -n "${ODIN:-}" ]]; then
+		if [[ -x "${ODIN}" ]]; then
+			printf '%s\n' "$ODIN"
+			return 0
+		fi
+		if command -v "${ODIN}" >/dev/null 2>&1; then
+			command -v "${ODIN}"
+			return 0
+		fi
+	fi
+	if command -v odin >/dev/null 2>&1; then
+		command -v odin
+		return 0
+	fi
+	local candidates=(
+		"$ROOT/../Odin/odin"
+		"$ROOT/../../Odin/odin"
+		"${ODIN_ROOT:-}/odin"
+	)
+	local candidate
+	for candidate in "${candidates[@]}"; do
+		if [[ -n "$candidate" && -x "$candidate" ]]; then
+			printf '%s\n' "$candidate"
+			return 0
+		fi
+	done
+	return 1
+}
+
+ODIN_BIN="$(find_odin)" || {
+	printf 'error: could not find the Odin compiler.\n' >&2
+	printf 'Set ODIN=/path/to/odin, or add odin to PATH.\n' >&2
+	exit 2
+}
+resolve_symlink() {
+	local path="$1" link target dir
+	while [[ -L "$path" ]]; do
+		link="$(readlink "$path")"
+		if [[ "$link" == /* ]]; then
+			path="$link"
+		else
+			dir="$(cd -- "$(dirname -- "$path")" && pwd -P)"
+			path="$dir/$link"
+		fi
+	done
+	dir="$(cd -- "$(dirname -- "$path")" && pwd -P)"
+	printf '%s/%s\n' "$dir" "$(basename -- "$path")"
+}
+ODIN_BIN="$(resolve_symlink "$ODIN_BIN")"
+ODIN_DIR="$(cd -- "$(dirname -- "$ODIN_BIN")" && pwd -P)"
+
+odin_version() {
+	"$ODIN_BIN" version 2>/dev/null | sed 's/.* version //' | head -n 1
+}
+
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+	BOLD=$'\033[1m'
+	DIM=$'\033[2m'
+	GREEN=$'\033[32m'
+	YELLOW=$'\033[33m'
+	RED=$'\033[31m'
+	BLUE=$'\033[34m'
+	CYAN=$'\033[36m'
+	RESET=$'\033[0m'
+else
+	BOLD='' DIM='' GREEN='' YELLOW='' RED='' BLUE='' CYAN='' RESET=''
+fi
+
+LESSONS=()
+for dir in "$LESSONS_DIR"/*/; do
+	[[ -d "$dir" ]] && LESSONS+=("${dir%/}")
+done
+
+if [[ ${#LESSONS[@]} -eq 0 ]]; then
+	printf 'error: no lessons found in %s\n' "$LESSONS_DIR" >&2
+	exit 2
+fi
+
+lesson_num() { basename "$1" | cut -d_ -f1; }
+lesson_slug() { basename "$1"; }
+lesson_title() {
+	local readme="$1/README.md"
+	if [[ -f "$readme" ]]; then
+		sed -n '1s/^# //p' "$readme" | head -n 1
+	else
+		lesson_slug "$1"
+	fi
+}
+
+lesson_short_title() {
+	lesson_title "$1" | sed -E 's/^[0-9]+ · //'
+}
+
+# GNU wc's -L reports terminal display width (CJK = 2 columns). Fall back to
+# character count on platforms whose wc lacks -L.
+WC_L_SUPPORTED=0
+if [[ "$(printf '世界\n' | wc -L 2>/dev/null | tr -d '[:space:]')" == "4" ]]; then
+	WC_L_SUPPORTED=1
+fi
+
+display_width() {
+	if [[ "$WC_L_SUPPORTED" -eq 1 ]]; then
+		printf '%s\n' "$1" | wc -L | tr -d '[:space:]'
+	else
+		printf '%s' "$1" | wc -m | tr -d '[:space:]'
+	fi
+}
+
+pad_right() {
+	local text="$1" target="$2" width pad
+	width="$(display_width "$text")"
+	pad=$((target - width))
+	printf '%s' "$text"
+	if [[ "$pad" -gt 0 ]]; then
+		printf '%*s' "$pad" ''
+	fi
+}
+
+lesson_title_width() {
+	local lesson title width max=0
+	for lesson in "${LESSONS[@]}"; do
+		title="$(lesson_short_title "$lesson")"
+		width="$(display_width "$title")"
+		[[ "$width" -gt "$max" ]] && max="$width"
+	done
+	printf '%d' "$max"
+}
+count_tests() {
+	grep -Rho --include='*.odin' '@(test)' "$1" 2>/dev/null | wc -l | tr -d ' '
+}
+count_blanks() {
+	grep -Rho --include='*.odin' 'FILL_ME_IN' "$1" 2>/dev/null | wc -l | tr -d ' '
+}
+blank_locations() {
+	local lesson="$1" limit="${2:-10}"
+	grep -Rn --include='*.odin' 'FILL_ME_IN' "$lesson" 2>/dev/null |
+		sed "s#^$ROOT/##" |
+		head -n "$limit"
+}
+
+# Filled by run_one.
+RUN_STATUS=''
+RUN_TOTAL=0
+RUN_PASSED=0
+RUN_FAILED=0
+RUN_BLANKS=0
+RUN_LOG=''
+RUN_SUMMARY=''
+RUN_COMPLETE=0
+
+run_one() {
+	local lesson="$1"
+	local slug
+	slug="$(lesson_slug "$lesson")"
+	mkdir -p "$BUILD_DIR/bin" "$BUILD_DIR/logs"
+	RUN_LOG="$BUILD_DIR/logs/$slug.log"
+	RUN_BLANKS="$(count_blanks "$lesson")"
+	RUN_TOTAL=0
+	RUN_PASSED=0
+	RUN_FAILED=0
+	RUN_SUMMARY=''
+	RUN_COMPLETE=0
+
+	local status summary total failed
+	"$ODIN_BIN" test "$lesson" \
+		-out:"$BUILD_DIR/bin/$slug" \
+		-define:ODIN_TEST_FANCY=false \
+		-define:ODIN_TEST_THREADS=1 \
+		-define:ODIN_TEST_TRACK_MEMORY=true \
+		-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true \
+		-define:ODIN_TEST_LOG_LEVEL=error \
+		>"$RUN_LOG" 2>&1
+	status=$?
+
+	summary="$(grep -aE '^Finished [0-9]+ tests? in ' "$RUN_LOG" | tail -n 1)"
+	RUN_SUMMARY="$summary"
+
+	if [[ -z "$summary" ]]; then
+		RUN_STATUS='ERROR'
+		RUN_TOTAL="$(count_tests "$lesson")"
+		return
+	fi
+
+	if [[ "$summary" =~ ^Finished\ ([0-9]+)\ tests?\ in ]]; then
+		total="${BASH_REMATCH[1]}"
+	else
+		total=0
+	fi
+	failed=0
+	if [[ "$summary" == *"All tests failed"* ]]; then
+		failed="$total"
+	elif [[ "$summary" =~ ([0-9]+)\ tests?\ failed ]]; then
+		failed="${BASH_REMATCH[1]}"
+	fi
+	RUN_TOTAL="$total"
+	RUN_FAILED="$failed"
+	RUN_PASSED=$((total - failed))
+
+	if [[ "$status" -ne 0 || "$failed" -ne 0 ]]; then
+		RUN_STATUS='FAIL'
+	elif [[ "$RUN_BLANKS" -gt 0 ]]; then
+		RUN_STATUS='OPEN'
+	else
+		RUN_STATUS='PASS'
+		RUN_COMPLETE=1
+	fi
+}
+
+status_text() {
+	case "$RUN_STATUS" in
+		PASS)
+			printf '%s' "${GREEN}done${RESET}"
+			;;
+		OPEN)
+			if [[ "$RUN_FAILED" -eq 0 ]]; then
+				printf '%s' "${YELLOW}tests pass, $RUN_BLANKS blanks${RESET}"
+			else
+				printf '%s' "${YELLOW}$RUN_PASSED/$RUN_TOTAL koans, $RUN_BLANKS blanks${RESET}"
+			fi
+			;;
+		FAIL)
+			printf '%s' "${RED}tests failed ($RUN_PASSED/$RUN_TOTAL)${RESET}"
+			;;
+		ERROR)
+			printf '%s' "${RED}build/run error${RESET}"
+			;;
+		*)
+			printf '%s' "unknown"
+			;;
+	esac
+}
+
+print_lesson_line() {
+	local lesson="$1" width="${2:-40}" padded
+	padded="$(pad_right "$(lesson_short_title "$lesson")" "$width")"
+	printf '  %s  %s  %s\n' "$(lesson_num "$lesson")" "$padded" "$(status_text)"
+}
+
+print_blank_lines() {
+	local lesson="$1" limit="${2:-10}"
+	local count prefix code width max=0
+	local prefixes=() codes=()
+	count="$(count_blanks "$lesson")"
+	while IFS= read -r line; do
+		[[ -z "$line" ]] && continue
+		if [[ "$line" == *$'\t'* ]]; then
+			prefix="${line%%$'\t'*}"
+			code="${line#*$'\t'}"
+		else
+			prefix="$line"
+			code=""
+		fi
+		prefixes+=("$prefix")
+		codes+=("$code")
+		width="$(display_width "$prefix")"
+		[[ "$width" -gt "$max" ]] && max="$width"
+	done < <(blank_locations "$lesson" "$limit")
+
+	local i
+	for ((i = 0; i < ${#prefixes[@]}; i++)); do
+		printf '    %s  %s\n' "$(pad_right "${prefixes[$i]}" "$max")" "${codes[$i]}"
+	done
+	if [[ "$count" -gt "$limit" ]]; then
+		printf '    %s\n' "${DIM}... $((count - limit)) more${RESET}"
+	fi
+}
+
+print_failure_lines() {
+	local log="$1" limit="${2:-8}"
+	[[ -f "$log" ]] || return 0
+	local line name msg width max=0 i
+	local names=() messages=()
+	while IFS= read -r line; do
+		line="${line# - }"
+		if [[ "$line" == *$'\t'* ]]; then
+			name="${line%%$'\t'*}"
+			msg="${line#*$'\t'}"
+		else
+			name="$line"
+			msg=""
+		fi
+		names+=("$name")
+		messages+=("$msg")
+		width="$(display_width "$name")"
+		[[ "$width" -gt "$max" ]] && max="$width"
+	done < <(grep -a '^ - ' "$log" | head -n "$limit")
+	for ((i = 0; i < ${#names[@]}; i++)); do
+		printf '    - %s  %s\n' "$(pad_right "${names[$i]}" "$max")" "${messages[$i]}"
+	done
+}
+
+print_vendor_hint() {
+	local log="$1"
+	[[ -f "$log" ]] || return 0
+	if grep -aqE 'Could not find the compiled STB|miniaudio version mismatch|stb_image_resize2' "$log"; then
+		printf '\n%s\n' "${YELLOW}Vendor libraries need to be built:${RESET}"
+		printf '  (cd "%s/vendor/stb/src" && ./build_stb.sh)\n' "$ODIN_DIR"
+		printf '  (cd "%s/vendor/miniaudio/src" && ./build_miniaudio.sh)\n' "$ODIN_DIR"
+	fi
+}
+
+print_chapter_header() {
+	local lesson="$1"
+	printf '\n%s%s%s\n' "$BOLD" "$(lesson_title "$lesson")" "$RESET"
+	printf '%s%s koans · %s blanks%s\n' "$DIM" "$(count_tests "$lesson")" "$(count_blanks "$lesson")" "$RESET"
+}
+
+show_incomplete_details() {
+	local lesson="$1" log="$2"
+	print_chapter_header "$lesson"
+	if [[ "$RUN_STATUS" == 'ERROR' ]]; then
+		printf '%s\n' "${RED}The chapter did not compile or the test binary crashed.${RESET}"
+		printf 'Full output: %s\n\n' "${log#$ROOT/}"
+		tr -d '\000' < "$log" | tail -n 25 | sed 's/^/  /'
+		print_vendor_hint "$log"
+		return
+	fi
+
+	printf 'Status: %s\n' "$(status_text)"
+	if [[ -n "$RUN_SUMMARY" ]]; then
+		printf '%s\n' "$RUN_SUMMARY"
+	fi
+
+	if [[ "$RUN_FAILED" -gt 0 ]]; then
+		printf '\n%sFailing koans:%s\n' "$BOLD" "$RESET"
+		print_failure_lines "$log" 8
+	fi
+
+	if [[ "$RUN_BLANKS" -gt 0 ]]; then
+		printf '\n%sMeditate on:%s\n' "$BOLD" "$RESET"
+		print_blank_lines "$lesson" 10
+	fi
+
+	printf '\nRun just this chapter:\n  ./koans %s\n' "$(lesson_num "$lesson")"
+	printf 'Full test log:\n  %s\n' "${log#$ROOT/}"
+}
+
+select_lesson() {
+	local selector="$1" lesson num slug base
+	for lesson in "${LESSONS[@]}"; do
+		num="$(lesson_num "$lesson")"
+		slug="$(lesson_slug "$lesson")"
+		base="$(printf '%s' "$num" | sed 's/^0*//')"
+		[[ -z "$base" ]] && base=0
+		if [[ "$selector" == "$num" || "$selector" == "$base" || "$selector" == "$slug" ]]; then
+			printf '%s\n' "$lesson"
+			return 0
+		fi
+	done
+	for lesson in "${LESSONS[@]}"; do
+		slug="$(lesson_slug "$lesson")"
+		if [[ "$slug" == *"$selector"* ]]; then
+			printf '%s\n' "$lesson"
+			return 0
+		fi
+	done
+	return 1
+}
+
+run_all() {
+	local stop_on_first="${1:-0}"
+	local lesson total_tests=0 total_passed=0 total_blanks=0 completed=0
+	local index=0 incomplete_lesson='' incomplete_log='' incomplete_status=''
+	local incomplete_total=0 incomplete_passed=0 incomplete_failed=0 incomplete_blanks=0 incomplete_summary=''
+	local title_width
+	title_width="$(lesson_title_width)"
+
+	printf '\n%sOdin Koans%s  %scompiler: %s%s\n' "$BOLD" "$RESET" "$DIM" "$(odin_version)" "$RESET"
+	printf '%s\n\n' "$DIM────────────────────────────────────────────────────────────$RESET"
+	printf '  %s  %s  %s\n' "$(pad_right "#" 2)" "$(pad_right "章节" "$title_width")" "状态"
+
+	for lesson in "${LESSONS[@]}"; do
+		index=$((index + 1))
+		run_one "$lesson"
+		print_lesson_line "$lesson" "$title_width"
+
+		total_tests=$((total_tests + RUN_TOTAL))
+		total_passed=$((total_passed + RUN_PASSED))
+		total_blanks=$((total_blanks + RUN_BLANKS))
+		[[ "$RUN_COMPLETE" -eq 1 ]] && completed=$((completed + 1))
+
+		if [[ -z "$incomplete_lesson" && "$RUN_COMPLETE" -eq 0 ]]; then
+			incomplete_lesson="$lesson"
+			incomplete_log="$RUN_LOG"
+			incomplete_status="$RUN_STATUS"
+			incomplete_total="$RUN_TOTAL"
+			incomplete_passed="$RUN_PASSED"
+			incomplete_failed="$RUN_FAILED"
+			incomplete_blanks="$RUN_BLANKS"
+			incomplete_summary="$RUN_SUMMARY"
+			if [[ "$stop_on_first" -eq 1 ]]; then
+				break
+			fi
+		fi
+	done
+
+	if [[ "$stop_on_first" -eq 1 ]]; then
+		if [[ -z "$incomplete_lesson" ]]; then
+			print_completion_message
+			return 0
+		fi
+		show_incomplete_details "$incomplete_lesson" "$incomplete_log"
+		return 1
+	fi
+
+	local total_lessons=${#LESSONS[@]}
+	local bar_width=30
+	local filled=$((completed * bar_width / total_lessons))
+	local empty=$((bar_width - filled))
+	local bar_filled='' bar_empty='' i
+	for ((i = 0; i < filled; i++)); do bar_filled+='#'; done
+	for ((i = 0; i < empty; i++)); do bar_empty+='.'; done
+	printf '\n%sProgress:%s [%s%s%s%s%s] %d/%d lessons\n' \
+		"$BOLD" "$RESET" "$GREEN" "$bar_filled" "$DIM" "$bar_empty" "$RESET" "$completed" "$total_lessons"
+	printf 'Koans: %s%d/%d%s passing · %s%d%s blanks remaining\n' \
+		"$BOLD" "$total_passed" "$total_tests" "$RESET" "$YELLOW" "$total_blanks" "$RESET"
+
+	if [[ -n "$incomplete_lesson" ]]; then
+		printf '\n%sYou have not yet reached enlightenment.%s\n' "$BOLD" "$RESET"
+		RUN_STATUS="$incomplete_status"
+		RUN_TOTAL="$incomplete_total"
+		RUN_PASSED="$incomplete_passed"
+		RUN_FAILED="$incomplete_failed"
+		RUN_BLANKS="$incomplete_blanks"
+		RUN_SUMMARY="$incomplete_summary"
+		show_incomplete_details "$incomplete_lesson" "$incomplete_log"
+		return 1
+	fi
+
+	print_completion_message
+	return 0
+}
+
+run_single() {
+	local lesson="$1"
+	run_one "$lesson"
+	print_chapter_header "$lesson"
+	printf 'Status: %s\n' "$(status_text)"
+	printf '%s\n\n' "$RUN_SUMMARY"
+	tr -d '\000' < "$RUN_LOG"
+	if [[ "$RUN_COMPLETE" -eq 0 ]]; then
+		if [[ "$RUN_BLANKS" -gt 0 ]]; then
+			printf '\n%sMeditate on:%s\n' "$BOLD" "$RESET"
+			print_blank_lines "$lesson" 100
+		fi
+		if [[ "$RUN_STATUS" == 'ERROR' ]]; then
+			print_vendor_hint "$RUN_LOG"
+		fi
+		return 1
+	fi
+	printf '\n%sThis koan is complete.%s\n' "$GREEN" "$RESET"
+	return 0
+}
+
+list_lessons() {
+	local lesson tests blanks title width padded title_width
+	title_width="$(lesson_title_width)"
+	printf '\n%sOdin Koans — 课程%s\n\n' "$BOLD" "$RESET"
+	printf '  %s  %s  %s    %s\n' "$(pad_right "#" 2)" "$(pad_right "章节" "$title_width")" "公案" "空白"
+	for lesson in "${LESSONS[@]}"; do
+		tests="$(count_tests "$lesson")"
+		blanks="$(count_blanks "$lesson")"
+		title="$(lesson_short_title "$lesson")"
+		padded="$(pad_right "$title" "$title_width")"
+		printf '  %s  %s  %4d    %4d\n' \
+			"$(lesson_num "$lesson")" "$padded" "$tests" "$blanks"
+	done
+	printf '\nRun: %s./koans%s  Or one chapter: %s./koans 01%s\n' "$BOLD" "$RESET" "$BOLD" "$RESET"
+	printf 'Projects: %sprojects/%s  Toolchain labs: %slabs/%s\n\n' "$CYAN" "$RESET" "$CYAN" "$RESET"
+}
+
+project_title() {
+	local readme="$1/README.md"
+	if [[ -f "$readme" ]]; then
+		sed -n '1s/^# //p' "$readme" | head -n 1
+	else
+		basename "$1"
+	fi
+}
+
+project_short_title() {
+	project_title "$1" | sed -E 's/^Project [0-9]+ · //'
+}
+
+list_projects() {
+	printf '\n%sProjects — 综合练习%s\n\n' "$BOLD" "$RESET"
+	local project name width max=0 padded
+	for project in "$ROOT"/projects/*/; do
+		[[ -d "$project" ]] || continue
+		width="$(display_width "$(basename "$project")")"
+		[[ "$width" -gt "$max" ]] && max="$width"
+	done
+	printf '  %s  %s    %s  %s\n' "$(pad_right "目录" "$max")" "公案" "空白" "说明"
+	for project in "$ROOT"/projects/*/; do
+		[[ -d "$project" ]] || continue
+		project="${project%/}"
+		name="$(basename "$project")"
+		padded="$(pad_right "$name" "$max")"
+		printf '  %s  %4d    %4d  %s\n' \
+			"$padded" "$(count_tests "$project")" "$(count_blanks "$project")" "$(project_short_title "$project")"
+	done
+	printf '\nRun: %s./koans project 01%s\n\n' "$BOLD" "$RESET"
+}
+
+select_project() {
+	local selector="$1" project num base
+	for project in "$ROOT"/projects/*/; do
+		[[ -d "$project" ]] || continue
+		project="${project%/}"
+		num="$(basename "$project" | cut -d_ -f1)"
+		base="$(printf '%s' "$num" | sed 's/^0*//')"
+		[[ -z "$base" ]] && base=0
+		if [[ "$selector" == "$num" || "$selector" == "$base" || "$selector" == "$(basename "$project")" ]]; then
+			printf '%s\n' "$project"
+			return 0
+		fi
+	done
+	for project in "$ROOT"/projects/*/; do
+		[[ -d "$project" ]] || continue
+		project="${project%/}"
+		if [[ "$(basename "$project")" == *"$selector"* ]]; then
+			printf '%s\n' "$project"
+			return 0
+		fi
+	done
+	return 1
+}
+
+run_project() {
+	local project="$1"
+	run_one "$project"
+	printf '\n%s%s%s\n' "$BOLD" "$(project_title "$project")" "$RESET"
+	printf '%s%s tests · %s blanks%s\n' "$DIM" "$(count_tests "$project")" "$(count_blanks "$project")" "$RESET"
+	printf 'Status: %s\n' "$(status_text)"
+	printf '%s\n\n' "$RUN_SUMMARY"
+	tr -d '\000' < "$RUN_LOG"
+	if [[ "$RUN_COMPLETE" -eq 0 ]]; then
+		if [[ "$RUN_BLANKS" -gt 0 ]]; then
+			printf '\n%sMeditate on:%s\n' "$BOLD" "$RESET"
+			print_blank_lines "$project" 100
+		fi
+		return 1
+	fi
+	printf '\n%sProject complete.%s\n' "$GREEN" "$RESET"
+	return 0
+}
+
+doctor() {
+	printf '\n%sOdin Koans doctor%s\n\n' "$BOLD" "$RESET"
+	printf 'Compiler binary : %s\n' "$ODIN_BIN"
+	printf 'Compiler version: %s\n' "$(odin_version)"
+	printf 'Odin root       : %s\n' "$ODIN_DIR"
+	if [[ -d "$ODIN_DIR/core" ]]; then
+		printf 'core collection : %sfound%s\n' "$GREEN" "$RESET"
+	else
+		printf 'core collection : %smissing%s\n' "$RED" "$RESET"
+	fi
+	local lib
+	for lib in \
+		"$ODIN_DIR/vendor/stb/lib/stb_image_resize2.a" \
+		"$ODIN_DIR/vendor/stb/lib/stb_image.a" \
+		"$ODIN_DIR/vendor/miniaudio/lib/miniaudio.a" \
+		"$ODIN_DIR/vendor/raylib/linux/libraylib.a"; do
+		if [[ -e "$lib" ]]; then
+			printf 'vendor lib      : %sfound%s  %s\n' "$GREEN" "$RESET" "${lib#$ODIN_DIR/}"
+		else
+			printf 'vendor lib      : %smissing%s  %s\n' "$YELLOW" "$RESET" "${lib#$ODIN_DIR/}"
+		fi
+	done
+	printf '\nLessons         : %d\n' "${#LESSONS[@]}"
+	local lesson tests=0 blanks=0
+	for lesson in "${LESSONS[@]}"; do
+		tests=$((tests + $(count_tests "$lesson")))
+		blanks=$((blanks + $(count_blanks "$lesson")))
+	done
+	printf 'Static koans    : %d\n' "$tests"
+	printf 'Blanks remaining: %d\n\n' "$blanks"
+	printf 'If vendor:stb or vendor:miniaudio fails, build their libraries:\n'
+	printf '  (cd "%s/vendor/stb/src" && ./build_stb.sh)\n' "$ODIN_DIR"
+	printf '  (cd "%s/vendor/miniaudio/src" && ./build_miniaudio.sh)\n' "$ODIN_DIR"
+}
+
+list_labs() {
+	printf '\n%sToolchain labs%s\n\n' "$BOLD" "$RESET"
+	local lab title name width max=0 padded
+	if [[ ! -d "$LABS_DIR" ]]; then
+		printf '  (no labs found)\n\n'
+		return
+	fi
+	while IFS= read -r lab; do
+		width="$(display_width "$(basename "$lab")")"
+		[[ "$width" -gt "$max" ]] && max="$width"
+	done < <(find "$LABS_DIR" -mindepth 1 -maxdepth 1 -type d | sort)
+	printf '  %s  %s\n' "$(pad_right "目录" "$max")" "说明"
+	while IFS= read -r lab; do
+		name="$(basename "$lab")"
+		title="$(sed -n '1s/^# //p' "$lab/README.md" 2>/dev/null | head -n 1)"
+		[[ -z "$title" ]] && title="$name"
+		title="$(printf '%s' "$title" | sed -E 's/^Lab [0-9]+ · //')"
+		padded="$(pad_right "$name" "$max")"
+		printf '  %s  %s\n' "$padded" "$title"
+	done < <(find "$LABS_DIR" -mindepth 1 -maxdepth 1 -type d | sort)
+	printf '\nOpen a lab: %s./koans lab <name>%s\n\n' "$BOLD" "$RESET"
+}
+
+open_lab() {
+	local selector="$1" lab
+	for lab in "$LABS_DIR"/*/; do
+		[[ -d "$lab" ]] || continue
+		lab="${lab%/}"
+		if [[ "$(basename "$lab")" == "$selector" || "$(basename "$lab")" == *"$selector"* ]]; then
+			if [[ -f "$lab/README.md" ]]; then
+				cat "$lab/README.md"
+			else
+				printf 'No README in %s\n' "$lab"
+			fi
+			return 0
+		fi
+	done
+	printf 'Unknown lab: %s\n' "$selector" >&2
+	printf 'Run ./koans labs to list labs.\n' >&2
+	return 1
+}
+
+print_completion_message() {
+	printf '\n%s*********************************************************%s\n' "$GREEN" "$RESET"
+	printf '%sEnlightenment is yours! All koans are complete.%s\n' "$BOLD" "$RESET"
+	printf '%s*********************************************************%s\n\n' "$GREEN" "$RESET"
+	printf 'Next challenges:\n'
+	printf '  ./koans labs        # toolchain labs\n'
+	printf '  ls projects         # three larger projects\n'
+	printf '  ./koans doctor      # environment check\n\n'
+}
+
+usage() {
+	cat <<'EOF'
+Odin Koans — learn Odin by fixing failing tests.
+
+Usage:
+  ./koans                 Run every chapter and show progress.
+  ./koans next            Run chapters until the first incomplete one.
+  ./koans <chapter>       Run one chapter (number, e.g. 01, or directory name).
+  ./koans list            List chapters, koan counts, and remaining blanks.
+  ./koans labs            List hands-on toolchain labs.
+  ./koans projects        List larger projects.
+  ./koans project <name>  Run a project's tests.
+  ./koans lab <name>      Print a lab's instructions.
+  ./koans doctor          Show compiler, collection, and vendor-library status.
+  ./koans help            Show this help.
+
+Environment:
+  ODIN=/path/to/odin      Use a specific compiler.
+  NO_COLOR=1              Disable ANSI color.
+
+How it works:
+  Each @(test) procedure is a koan. Replace the placeholder values marked with
+  FILL_ME_IN (or, in chapter 19, implement the functions) until the chapter's
+  tests all pass and no FILL_ME_IN remains. The runner enables per-test memory
+  tracking and fails tests that leak.
+EOF
+}
+
+main() {
+	local command="${1:-run}"
+	case "$command" in
+		run|all)
+			run_all 0
+			;;
+		next)
+			run_all 1
+			;;
+		list|ls)
+			list_lessons
+			;;
+		labs)
+			list_labs
+			;;
+		projects)
+			list_projects
+			;;
+		project)
+			if [[ $# -lt 2 ]]; then
+				printf 'usage: ./koans project <name>\n' >&2
+				list_projects
+				return 2
+			fi
+			local project
+			if project="$(select_project "$2")"; then
+				run_project "$project"
+			else
+				printf 'Unknown project: %s\n' "$2" >&2
+				return 2
+			fi
+			;;
+		lab)
+			if [[ $# -lt 2 ]]; then
+				printf 'usage: ./koans lab <name>\n' >&2
+				list_labs
+				return 2
+			fi
+			open_lab "$2"
+			;;
+		doctor)
+			doctor
+			;;
+		help|-h|--help)
+			usage
+			;;
+		version|-v|--version)
+			printf 'Odin Koans — %s\n' "$(odin_version)"
+			;;
+		*)
+			local selected
+			if selected="$(select_lesson "$command")"; then
+				run_single "$selected"
+			else
+				printf 'Unknown command or chapter: %s\n\n' "$command" >&2
+				usage >&2
+				return 2
+			fi
+			;;
+	esac
+}
+
+main "$@"
