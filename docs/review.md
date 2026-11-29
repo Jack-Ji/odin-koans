@@ -89,6 +89,11 @@ checkpoint 顺序：
 对编程技能，建议 **5–10 次不同情境的应用**；只重复同一道题不足以形成
 可迁移的图式。
 
+当前 35 章每章都有一个 `review_test.odin`，其中 `test_mixed_review`
+混合该章之前学过的 2–4 个主题，通常包含 3–7 个 `FILL_ME_IN`。它既是
+静态 checkpoint，也会被 `./koans review` 动态抽中。先独立完成它，再看
+README 或答案。
+
 ## 6. teach-back 提示
 
 每完成一个阶段，尝试不看资料回答：
