@@ -7,7 +7,7 @@
 重新设计：每章是一个可独立编译/运行的测试包，每个 `@(test)` 是一个“公案”。
 把源码里的 `FILL_ME_IN` 补成正确值，直到测试全绿、标记清零。
 
-- **33 章 · 193 个公案 · 1085 个待填空白**
+- **35 章 · 210 个公案 · 1188 个待填空白**
 - **3 个综合项目 · 8 个工具链/vendor 动手实验室**
 - 全部测试启用 per-test 内存跟踪，泄漏会失败
 - 覆盖语言语法、base/core 常用库、测试、并发、工具链、数据导向、vendor
@@ -64,6 +64,21 @@ export PATH=/path/to/Odin:$PATH
 测试框架会报告内存泄漏；不要用 `ODIN_TEST_TRACK_MEMORY=false` 绕过学习。
 一轮公案的节奏是 **红 → 绿 → 反思**。
 
+完成一章后，runner 会把该章加入本地间隔复习计划（`.koans-review`，
+不会提交）。推荐节奏是 **24–48 小时 → 3–7 天 → 2–4 周 → 1–3 个月**，
+每次先闭卷回忆，再对答案。
+
+```sh
+./koans review          # 抽取 10 道到期旧题，跨章节交错复习
+./koans review 6        # 只复习 6 道
+./koans review --early  # 还没到期，也强制复习
+./koans review --sync   # 扫描已完成章节，重建复习计划
+./koans stats           # 查看各章阶段与下次复习日期
+```
+
+复习模式会复用已有公案，不会复制题库；详见
+[间隔复习与交错练习](docs/review.md)。
+
 ## 命令
 
 ```sh
@@ -71,6 +86,8 @@ export PATH=/path/to/Odin:$PATH
 ./koans next            # 只跑到第一个未完成章节
 ./koans 05              # 只运行第 05 章（完整输出）
 ./koans list            # 静态列出章节、测试数、空白数
+./koans review          # 按间隔计划抽取旧题，混合复习
+./koans stats           # 查看复习阶段与下次到期日
 ./koans labs            # 列出 8 个动手实验
 ./koans lab 03          # 查看某实验说明
 ./koans projects        # 列出 3 个项目
@@ -137,7 +154,14 @@ export PATH=/path/to/Odin:$PATH
 | [30](lessons/30_core_image_binary) | PNG、QOI、endian、varint、UUID |
 | [31](lessons/31_core_containers) | Small_Array、LRU、AVL、红黑树、对象池、Scratch |
 | [32](lessons/32_attributes) | Attributes 与 Directives：延迟清理、调用点信息、布局 |
+
+### 第五部分 · 进阶与生态
+
+| # | 主题 |
+|---|---|
 | [33](lessons/33_vendor) | stb image、miniaudio、raylib、microui |
+| [34](lessons/34_core_big) | `core:math/big`：任意精度整数、进制、GCD/LCM、阶乘/幂 |
+| [35](lessons/35_thread_pool) | `core:thread` 线程池：任务、回调、原子计数、生命周期 |
 
 ## 综合项目
 
@@ -166,22 +190,26 @@ Vendor：stb PNG、miniaudio WAV、raylib 窗口。
 ## 文档
 
 - [工具链实用指南](docs/toolchain.md)
+- [间隔复习与交错练习](docs/review.md)
 - [Odin 测试完全指南](docs/testing.md)
 - [`base` 与 `core` 库地图（含应用背景）](docs/base-core.md)
 - [Vendor 库指南](docs/vendor.md)
 - 官方资料：<https://odin-lang.org/docs/>、<https://pkg.odin-lang.org/>、
   <https://odin-lang.org/docs/testing/>
+- 官方综合示例：
+  <https://github.com/odin-lang/Odin/blob/master/examples/demo/demo.odin>
 
 ## 目录结构
 
 ```
 koans/
 ├── koans                  # 统一 runner
-├── lessons/               # 33 章，每章一个 Odin 包 + README
+├── lessons/               # 35 章，每章一个 Odin 包 + README
 ├── projects/              # 3 个综合项目（含测试）
 ├── labs/                  # 8 个工具链/vendor 实验
-├── docs/                  # 工具链/测试/base-core/vendor 指南
+├── docs/                  # 工具链/测试/复习/base-core/vendor 指南
 ├── .koans-build/          # runner 的构建产物与日志（gitignore）
+├── .koans-review          # 本地间隔复习进度（gitignore）
 └── Makefile
 ```
 
@@ -192,7 +220,7 @@ koans/
 - 第 19 章反过来：由测试定义契约，你来实现函数。
 - 第 21 章的 `#config` 默认值会被 `-define` 覆盖；实验中命令行 define 会
   改变测试结果，这是特性，不是 bug。
-- 第 24–32 章是 `core` 专题；建议先完成第 01–18 章，再按兴趣深入。
+- 第 24–35 章是 `core`/进阶专题；建议先完成第 01–18 章，再按兴趣深入。
 - 网络章只使用 127.0.0.1 与端口 0，不依赖外部网络或固定端口。
 - vendor 章若报 STB/miniaudio 错误，先看 `./koans doctor` 并构建 vendor 库。
 - 不要跳过失败；失败信息通常直接指出“expected X, got Y”。

@@ -70,7 +70,7 @@ context.random_generator // 随机源
 | `core:container/handle_map` | 句柄表 | 延伸 |
 | `core:math` | 三角/指数/取整/插值 | 16 |
 | `core:math/rand` | 可复现随机生成器、分布、shuffle/perm | 16 |
-| `core:math/big` | 任意精度整数 | 延伸 |
+| `core:math/big` | 任意精度整数、有理数、进制转换 | 34 |
 | `core:math/linalg` | 矩阵/向量/四元数 | 22 |
 | `core:math/bits` | 位操作辅助 | 23 |
 
@@ -93,7 +93,7 @@ context.random_generator // 随机源
 
 | 包 | 典型用途 | 章节 |
 |---|---|---|
-| `core:thread` | 创建线程、线程池、join/destroy | 20 |
+| `core:thread` | 创建线程、线程池、join/destroy | 20/35 |
 | `core:sync` | Mutex/RW_Mutex/Wait_Group/Once/原子操作封装 | 20 |
 | `core:sync/chan` | 有类型 channel、生产者/消费者 | 20 |
 | `core:testing` | 测试 runner、断言、超时、内存检查 | 19 |
@@ -132,4 +132,5 @@ context.random_generator // 随机源
 5. `core:flags` / `core:io` / `core:text`：写 CLI 与文本工具。
 6. `core:crypto` / `compress` / `archive` / `image` / `net`：协议与文件格式。
 7. `core:mem` / `reflect` / `intrinsics` / attributes：写高性能或基础设施。
-8. `vendor`：需要图形、音频、物理、脚本时再学。
+8. `core:math/big` / `core:thread` 线程池：大数与任务调度。
+9. `vendor`：需要图形、音频、物理、脚本时再学。

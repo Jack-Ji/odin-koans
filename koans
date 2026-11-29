@@ -149,6 +149,229 @@ blank_locations() {
 		head -n "$limit"
 }
 
+# ---------------------------------------------------------------------------
+# Spaced review
+#
+# Review history is local to the checkout and deliberately not committed.
+# stage = number of successful spaced reviews; the next review is due after
+# REVIEW_INTERVALS[stage] days. This is a small, transparent Leitner-style
+# schedule, not a replacement for judgement.
+# ---------------------------------------------------------------------------
+REVIEW_STATE="${KOANS_REVIEW_STATE:-$ROOT/.koans-review}"
+REVIEW_INTERVALS=(1 3 7 21 60 120)
+REVIEW_MAX_CHAPTERS=4
+REVIEW_DEFAULT_COUNT=10
+
+now_epoch() {
+	date +%s
+}
+
+format_epoch_date() {
+	local epoch="$1"
+	[[ "$epoch" =~ ^[0-9]+$ ]] || {
+		printf '—'
+		return
+	}
+	date -d "@$epoch" '+%Y-%m-%d' 2>/dev/null ||
+		date -r "$epoch" '+%Y-%m-%d' 2>/dev/null ||
+		printf '%s' "$epoch"
+}
+
+review_state_has_entries() {
+	[[ -s "$REVIEW_STATE" ]] || return 1
+	awk -F '\t' 'NF >= 3 && $1 != "" { found = 1; exit } END { exit !found }' "$REVIEW_STATE"
+}
+
+review_entry() {
+	local slug="$1"
+	[[ -s "$REVIEW_STATE" ]] || return 0
+	awk -F '\t' -v s="$slug" '$1 == s { print $2 "\t" $3; exit }' "$REVIEW_STATE"
+}
+
+review_set() {
+	local slug="$1" stage="$2" last="$3" tmp
+	mkdir -p "$(dirname -- "$REVIEW_STATE")" || return 1
+	tmp="$(mktemp "${REVIEW_STATE}.tmp.XXXXXX")" || return 1
+	if [[ -f "$REVIEW_STATE" ]]; then
+		awk -F '\t' -v s="$slug" -v st="$stage" -v la="$last" '
+			BEGIN { done = 0 }
+			$1 == s { if (!done) { print s "\t" st "\t" la; done = 1 } next }
+			{ print }
+			END { if (!done) print s "\t" st "\t" la }
+		' "$REVIEW_STATE" >"$tmp" || {
+			rm -f "$tmp"
+			return 1
+		}
+	else
+		printf '%s\t%s\t%s\n' "$slug" "$stage" "$last" >"$tmp" || {
+			rm -f "$tmp"
+			return 1
+		}
+	fi
+	mv "$tmp" "$REVIEW_STATE"
+}
+
+review_interval_days() {
+	local stage="$1" max=${#REVIEW_INTERVALS[@]}
+	if ((stage >= max)); then
+		printf '%d' "${REVIEW_INTERVALS[$((max - 1))]}"
+	else
+		printf '%d' "${REVIEW_INTERVALS[$stage]}"
+	fi
+}
+
+review_next_due() {
+	local stage="$1" last="$2" interval
+	interval="$(review_interval_days "$stage")"
+	printf '%d' "$((last + interval * 86400))"
+}
+
+review_mark_complete() {
+	local lesson="$1" slug entry
+	slug="$(lesson_slug "$lesson")"
+	entry="$(review_entry "$slug")"
+	[[ -n "$entry" ]] && return 0
+	review_set "$slug" 0 "$(now_epoch)"
+}
+
+review_update_after_session() {
+	local lesson="$1" passed="$2" slug entry stage last max next_stage
+	slug="$(lesson_slug "$lesson")"
+	entry="$(review_entry "$slug")"
+	if [[ -z "$entry" ]]; then
+		review_mark_complete "$lesson"
+		return 0
+	fi
+	IFS=$'\t' read -r stage last <<<"$entry"
+	[[ "$stage" =~ ^[0-9]+$ ]] || stage=0
+	[[ "$last" =~ ^[0-9]+$ ]] || last=0
+	max=${#REVIEW_INTERVALS[@]}
+	if [[ "$passed" -eq 1 ]]; then
+		next_stage=$((stage + 1))
+		((next_stage > max)) && next_stage=$max
+	else
+		next_stage=$((stage - 1))
+		((next_stage < 0)) && next_stage=0
+	fi
+	review_set "$slug" "$next_stage" "$(now_epoch)"
+}
+
+lesson_package() {
+	local lesson="$1"
+	grep -Rh --include='*.odin' -m1 '^package ' "$lesson" 2>/dev/null |
+		head -n 1 | awk '{print $2}'
+}
+
+lesson_test_names() {
+	local lesson="$1"
+	grep -Rh --include='*.odin' -A1 '^@(test)' "$lesson" 2>/dev/null |
+		sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*) :: proc.*/\1/p'
+}
+
+shuffle_lines() {
+	if command -v shuf >/dev/null 2>&1; then
+		shuf
+	else
+		awk 'BEGIN { srand() } { print rand() "\t" $0 }' |
+			sort -n | cut -f2-
+	fi
+}
+
+# REVIEW_CHAPTER_LIST is filled by review_collect_chapters.
+REVIEW_CHAPTER_LIST=()
+review_collect_chapters() {
+	local mode="$1" now lesson slug entry stage last due_at
+	local -a rows=()
+	REVIEW_CHAPTER_LIST=()
+	now="$(now_epoch)"
+	for lesson in "${LESSONS[@]}"; do
+		slug="$(lesson_slug "$lesson")"
+		entry="$(review_entry "$slug")"
+		[[ -z "$entry" ]] && continue
+		IFS=$'\t' read -r stage last <<<"$entry"
+		[[ "$stage" =~ ^[0-9]+$ && "$last" =~ ^[0-9]+$ ]] || continue
+		due_at="$(review_next_due "$stage" "$last")"
+		if [[ "$mode" == "early" ]]; then
+			rows+=("$last"$'\t'"$lesson")
+		elif ((now >= due_at)); then
+			rows+=("$due_at"$'\t'"$lesson")
+		fi
+	done
+	if [[ ${#rows[@]} -gt 0 ]]; then
+		while IFS= read -r row; do
+			[[ -z "$row" ]] && continue
+			REVIEW_CHAPTER_LIST+=("${row#*$'\t'}")
+		done < <(printf '%s\n' "${rows[@]}" | sort -n -k1,1)
+	fi
+}
+
+# Filled by review_prepare_session.
+REVIEW_TESTS=()
+REVIEW_TEST_CHAPTER=()
+REVIEW_SESSION_CHAPTERS=()
+review_prepare_session() {
+	local count="$1"
+	shift
+	local -a lessons=("$@")
+	local tmpdir="$BUILD_DIR/review.$$"
+	local -a active=() files=() pkgs=() positions=()
+	local lesson pkg name c p nlines total progressed
+	local -A seen=()
+
+	REVIEW_TESTS=()
+	REVIEW_TEST_CHAPTER=()
+	REVIEW_SESSION_CHAPTERS=()
+
+	rm -rf "$tmpdir"
+	mkdir -p "$tmpdir" || return 1
+
+	local i=0
+	for lesson in "${lessons[@]}"; do
+		pkg="$(lesson_package "$lesson")"
+		[[ -z "$pkg" ]] && continue
+		local -a names=()
+		mapfile -t names < <(lesson_test_names "$lesson" | shuffle_lines)
+		[[ ${#names[@]} -eq 0 ]] && continue
+		files+=("$tmpdir/$i")
+		printf '%s\n' "${names[@]}" >"${files[$i]}"
+		active+=("$lesson")
+		pkgs+=("$pkg")
+		positions+=(0)
+		i=$((i + 1))
+	done
+
+	if [[ ${#active[@]} -eq 0 ]]; then
+		rm -rf "$tmpdir"
+		return 1
+	fi
+
+	total=0
+	while ((total < count)); do
+		progressed=0
+		for ((c = 0; c < ${#active[@]}; c++)); do
+			p=${positions[$c]}
+			nlines="$(wc -l <"${files[$c]}" | tr -d '[:space:]')"
+			if ((p < nlines)); then
+				name="$(sed -n "$((p + 1))p" "${files[$c]}")"
+				REVIEW_TESTS+=("${pkgs[$c]}.$name")
+				REVIEW_TEST_CHAPTER+=("${active[$c]}")
+				if [[ -z "${seen[${active[$c]}]:-}" ]]; then
+					seen["${active[$c]}"]=1
+					REVIEW_SESSION_CHAPTERS+=("${active[$c]}")
+				fi
+				positions[$c]=$((p + 1))
+				total=$((total + 1))
+				progressed=1
+				((total >= count)) && break
+			fi
+		done
+		((progressed == 0)) && break
+	done
+
+	rm -rf "$tmpdir"
+	[[ ${#REVIEW_TESTS[@]} -gt 0 ]]
+}
+
 # Filled by run_one.
 RUN_STATUS=''
 RUN_TOTAL=0
@@ -158,6 +381,8 @@ RUN_BLANKS=0
 RUN_LOG=''
 RUN_SUMMARY=''
 RUN_COMPLETE=0
+RUN_TEST_FILTER=''
+RUN_FILTERED=0
 
 run_one() {
 	local lesson="$1"
@@ -173,6 +398,10 @@ run_one() {
 	RUN_COMPLETE=0
 
 	local status summary total failed
+	local -a test_filter=()
+	if [[ -n "$RUN_TEST_FILTER" ]]; then
+		test_filter=(-define:"ODIN_TEST_NAMES=$RUN_TEST_FILTER")
+	fi
 	"$ODIN_BIN" test "$lesson" \
 		-out:"$BUILD_DIR/bin/$slug" \
 		-define:ODIN_TEST_FANCY=false \
@@ -180,6 +409,7 @@ run_one() {
 		-define:ODIN_TEST_TRACK_MEMORY=true \
 		-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true \
 		-define:ODIN_TEST_LOG_LEVEL=error \
+		"${test_filter[@]}" \
 		>"$RUN_LOG" 2>&1
 	status=$?
 
@@ -209,6 +439,9 @@ run_one() {
 
 	if [[ "$status" -ne 0 || "$failed" -ne 0 ]]; then
 		RUN_STATUS='FAIL'
+	elif [[ "$RUN_FILTERED" -eq 1 ]]; then
+		# A review runs only a sample; remaining blanks are irrelevant.
+		RUN_STATUS='PASS'
 	elif [[ "$RUN_BLANKS" -gt 0 ]]; then
 		RUN_STATUS='OPEN'
 	else
@@ -384,6 +617,7 @@ run_all() {
 		index=$((index + 1))
 		run_one "$lesson"
 		print_lesson_line "$lesson" "$title_width"
+		[[ "$RUN_COMPLETE" -eq 1 ]] && review_mark_complete "$lesson"
 
 		total_tests=$((total_tests + RUN_TOTAL))
 		total_passed=$((total_passed + RUN_PASSED))
@@ -459,6 +693,7 @@ run_single() {
 		fi
 		return 1
 	fi
+	review_mark_complete "$lesson"
 	printf '\n%sThis koan is complete.%s\n' "$GREEN" "$RESET"
 	return 0
 }
@@ -556,6 +791,212 @@ run_project() {
 	return 0
 }
 
+review_sync() {
+	local lesson completed=0
+	printf '\n%sSyncing review history from completed chapters...%s\n' "$BOLD" "$RESET"
+	for lesson in "${LESSONS[@]}"; do
+		RUN_TEST_FILTER=''
+		RUN_FILTERED=0
+		run_one "$lesson"
+		if [[ "$RUN_COMPLETE" -eq 1 ]]; then
+			review_mark_complete "$lesson"
+			completed=$((completed + 1))
+		fi
+	done
+	printf 'Recorded %d completed chapter(s).\n' "$completed"
+	if [[ "$completed" -eq 0 ]]; then
+		printf 'Complete some chapters with ./koans first.\n'
+		return 1
+	fi
+	return 0
+}
+
+review_next_due_summary() {
+	local lesson slug entry stage last due_at min_due=0
+	for lesson in "${LESSONS[@]}"; do
+		slug="$(lesson_slug "$lesson")"
+		entry="$(review_entry "$slug")"
+		[[ -z "$entry" ]] && continue
+		IFS=$'\t' read -r stage last <<<"$entry"
+		[[ "$stage" =~ ^[0-9]+$ && "$last" =~ ^[0-9]+$ ]] || continue
+		due_at="$(review_next_due "$stage" "$last")"
+		if [[ "$min_due" -eq 0 || "$due_at" -lt "$min_due" ]]; then
+			min_due="$due_at"
+		fi
+	done
+	if [[ "$min_due" -gt 0 ]]; then
+		printf 'Next review due: %s\n' "$(format_epoch_date "$min_due")"
+	fi
+}
+
+run_review() {
+	local mode="due" count="$REVIEW_DEFAULT_COUNT" arg
+	for arg in "$@"; do
+		case "$arg" in
+			--sync) mode="sync" ;;
+			--early) mode="early" ;;
+			''|*[!0-9]*)
+				printf 'usage: ./koans review [count] [--early|--sync]\n' >&2
+				return 2
+				;;
+			*) count="$arg" ;;
+		esac
+	done
+	((count < 1)) && count=1
+	((count > 50)) && count=50
+
+	if [[ "$mode" == "sync" ]]; then
+		review_sync
+		return $?
+	fi
+
+	if ! review_state_has_entries; then
+		printf '\nNo review history yet; scanning completed chapters once...\n'
+		review_sync >/dev/null || {
+			printf 'No completed chapters found. Finish a chapter first.\n'
+			return 1
+		}
+	fi
+
+	review_collect_chapters "$mode"
+	if [[ ${#REVIEW_CHAPTER_LIST[@]} -eq 0 ]]; then
+		if [[ "$mode" == "early" ]]; then
+			printf '\nNo completed chapters are recorded yet.\n'
+		else
+			printf '\nNo chapters are due yet.\n'
+			review_next_due_summary
+			printf 'Use ./koans review --early to review anyway.\n'
+		fi
+		return 0
+	fi
+
+	local due_count=${#REVIEW_CHAPTER_LIST[@]}
+	if [[ "$due_count" -gt "$REVIEW_MAX_CHAPTERS" ]]; then
+		if [[ "$mode" == "early" ]]; then
+			printf '\n%s%d completed chapters; reviewing the %d least recently reviewed.%s\n' \
+				"$DIM" "$due_count" "$REVIEW_MAX_CHAPTERS" "$RESET"
+		else
+			printf '\n%s%d chapters are due; reviewing the %d most overdue.%s\n' \
+				"$DIM" "$due_count" "$REVIEW_MAX_CHAPTERS" "$RESET"
+		fi
+		REVIEW_CHAPTER_LIST=("${REVIEW_CHAPTER_LIST[@]:0:$REVIEW_MAX_CHAPTERS}")
+	fi
+
+	if ! review_prepare_session "$count" "${REVIEW_CHAPTER_LIST[@]}"; then
+		printf 'Could not select review koans from the due chapters.\n' >&2
+		return 1
+	fi
+
+	printf '\n%sSpaced review%s  %s%d koans from %d chapter(s)%s\n' \
+		"$BOLD" "$RESET" "$DIM" "${#REVIEW_TESTS[@]}" "${#REVIEW_SESSION_CHAPTERS[@]}" "$RESET"
+	printf '%s\n\n' "$DIM────────────────────────────────────────────────────────────$RESET"
+
+	local -A chapter_pass=()
+	local lesson
+	for lesson in "${REVIEW_SESSION_CHAPTERS[@]}"; do
+		chapter_pass["$lesson"]=1
+	done
+
+	local i test short_title status_icon passed=0 failed=0
+	for ((i = 0; i < ${#REVIEW_TESTS[@]}; i++)); do
+		test="${REVIEW_TESTS[$i]}"
+		lesson="${REVIEW_TEST_CHAPTER[$i]}"
+		short_title="${test##*.}"
+
+		RUN_TEST_FILTER="$test"
+		RUN_FILTERED=1
+		run_one "$lesson"
+		RUN_FILTERED=0
+		RUN_TEST_FILTER=''
+
+		if [[ "$RUN_STATUS" == "PASS" ]]; then
+			status_icon="${GREEN}ok${RESET}"
+			passed=$((passed + 1))
+		else
+			status_icon="${RED}FAIL${RESET}"
+			failed=$((failed + 1))
+			chapter_pass["$lesson"]=0
+		fi
+		printf '  %2d/%2d  %s  %-3s  %s\n' \
+			"$((i + 1))" "${#REVIEW_TESTS[@]}" "$(lesson_num "$lesson")" \
+			"$status_icon" "$short_title"
+		if [[ "$RUN_STATUS" != "PASS" ]]; then
+			if [[ "$RUN_STATUS" == "ERROR" ]]; then
+				printf '        %sbuild/run error; see %s%s\n' "$DIM" "${RUN_LOG#$ROOT/}" "$RESET"
+			else
+				print_failure_lines "$RUN_LOG" 2
+			fi
+		fi
+	done
+
+	printf '\n'
+	for lesson in "${REVIEW_SESSION_CHAPTERS[@]}"; do
+		if [[ "${chapter_pass[$lesson]:-1}" -eq 1 ]]; then
+			review_update_after_session "$lesson" 1
+		else
+			review_update_after_session "$lesson" 0
+		fi
+		local entry stage last due_at next_text
+		entry="$(review_entry "$(lesson_slug "$lesson")")"
+		IFS=$'\t' read -r stage last <<<"$entry"
+		due_at="$(review_next_due "$stage" "$last")"
+		next_text="$(format_epoch_date "$due_at")"
+		printf '  %s  stage %s/%s  next review %s\n' \
+			"$(pad_right "$(lesson_short_title "$lesson")" "$(lesson_title_width)")" \
+			"$stage" "${#REVIEW_INTERVALS[@]}" "$next_text"
+	done
+
+	if [[ "$failed" -eq 0 ]]; then
+		printf '\n%sReview complete: %d/%d koans passed.%s\n' "$GREEN" "$passed" "${#REVIEW_TESTS[@]}" "$RESET"
+		return 0
+	fi
+	printf '\n%sReview incomplete: %d/%d koans passed.%s\n' "$RED" "$passed" "${#REVIEW_TESTS[@]}" "$RESET"
+	printf 'Fix the failing koans; the next review has been moved sooner.\n'
+	return 1
+}
+
+stats() {
+	if ! review_state_has_entries; then
+		printf '\nNo review history yet. Run ./koans or ./koans review --sync first.\n\n'
+		return 0
+	fi
+	local now lesson slug entry stage last due_at state_text day_count title
+	local title_width
+	title_width="$(lesson_title_width)"
+	now="$(now_epoch)"
+	printf '\n%sReview stats%s  %s(stage = successful spaced reviews)%s\n\n' \
+		"$BOLD" "$RESET" "$DIM" "$RESET"
+	printf '  %s  %s  %s  %s  %s  %s\n' \
+		"$(pad_right "#" 2)" "$(pad_right "章节" "$title_width")" \
+		"$(pad_right "阶段" 6)" "$(pad_right "上次" 10)" \
+		"$(pad_right "下次" 10)" "状态"
+	local recorded=0 due=0
+	for lesson in "${LESSONS[@]}"; do
+		slug="$(lesson_slug "$lesson")"
+		entry="$(review_entry "$slug")"
+		[[ -z "$entry" ]] && continue
+		IFS=$'\t' read -r stage last <<<"$entry"
+		[[ "$stage" =~ ^[0-9]+$ && "$last" =~ ^[0-9]+$ ]] || continue
+		recorded=$((recorded + 1))
+		due_at="$(review_next_due "$stage" "$last")"
+		if ((now >= due_at)); then
+			state_text="${YELLOW}due${RESET}"
+			due=$((due + 1))
+		else
+			day_count=$(((due_at - now + 86399) / 86400))
+			state_text="in ${day_count}d"
+		fi
+		title="$(lesson_short_title "$lesson")"
+		printf '  %s  %s  %s  %s  %s  %s\n' \
+			"$(lesson_num "$lesson")" "$(pad_right "$title" "$title_width")" \
+			"$(pad_right "$stage/${#REVIEW_INTERVALS[@]}" 6)" \
+			"$(pad_right "$(format_epoch_date "$last")" 10)" \
+			"$(pad_right "$(format_epoch_date "$due_at")" 10)" "$state_text"
+	done
+	printf '\n%sRecorded: %d chapter(s) · due now: %d%s\n' "$DIM" "$recorded" "$due" "$RESET"
+	printf 'Run: %s./koans review%s  or  %s./koans review --early%s\n\n' "$BOLD" "$RESET" "$BOLD" "$RESET"
+}
+
 doctor() {
 	printf '\n%sOdin Koans doctor%s\n\n' "$BOLD" "$RESET"
 	printf 'Compiler binary : %s\n' "$ODIN_BIN"
@@ -638,6 +1079,7 @@ print_completion_message() {
 	printf '%sEnlightenment is yours! All koans are complete.%s\n' "$BOLD" "$RESET"
 	printf '%s*********************************************************%s\n\n' "$GREEN" "$RESET"
 	printf 'Next challenges:\n'
+	printf '  ./koans review      # keep the old koans fresh\n'
 	printf '  ./koans labs        # toolchain labs\n'
 	printf '  ls projects         # three larger projects\n'
 	printf '  ./koans doctor      # environment check\n\n'
@@ -652,6 +1094,10 @@ Usage:
   ./koans next            Run chapters until the first incomplete one.
   ./koans <chapter>       Run one chapter (number, e.g. 01, or directory name).
   ./koans list            List chapters, koan counts, and remaining blanks.
+  ./koans review [N]      Spaced review: N mixed koans from due chapters.
+  ./koans review --early  Review completed chapters even if not due yet.
+  ./koans review --sync   Scan completed chapters and (re)build review history.
+  ./koans stats           Show review stage and next due date per chapter.
   ./koans labs            List hands-on toolchain labs.
   ./koans projects        List larger projects.
   ./koans project <name>  Run a project's tests.
@@ -682,6 +1128,13 @@ main() {
 			;;
 		list|ls)
 			list_lessons
+			;;
+		review)
+			shift || true
+			run_review "$@"
+			;;
+		stats)
+			stats
 			;;
 		labs)
 			list_labs

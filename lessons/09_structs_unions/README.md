@@ -7,7 +7,7 @@
 - `using` 语句、子类型多态与 `#subtype` 字段
 - 内存布局：对齐填充、`#packed`、`size_of` / `offset_of`
 - 结构体标签与 `core:reflect` 读取标签
-- 带标签 union、类型断言、类型 switch
+- 带标签 union、类型断言、类型 switch、`#partial switch`
 
 ## 对应资料
 

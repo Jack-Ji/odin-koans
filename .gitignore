@@ -1,6 +1,10 @@
 # runner output
 .koans-build/
 
+# local spaced-review history
+.koans-review
+.koans-review.tmp.*
+
 # local builds
 build/
 projects/**/build/

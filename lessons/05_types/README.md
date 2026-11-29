@@ -9,7 +9,8 @@
 - `bit_set` 的并、交、差、对称差、成员判断与 `card`
 - `cast` 类型转换、`transmute` 位重解释、数组逐元素转换
 - `#no_nil` union 与“必定有值”的建模
-- `Maybe(T)` 与 `.?` / `or_else`
+- `Maybe(T)` 与 `.?` / `or_else`，以及 `Maybe(^T)` 的无 tag 表示
+- 隐式 selector `.Member`、枚举数组范围初始化、`#sparse` 与 `#partial switch`
 
 ## 对应资料
 

@@ -5,7 +5,7 @@
 - 返回 `(value, ok)` / `(value, err)` 的显式错误处理
 - `or_return`：自动传播末尾错误
 - `or_else`：为缺失值提供默认值
-- `or_continue` / `or_break`：把检查融入循环
+- `or_continue` / `or_break`：把检查融入循环，支持标签跳转
 - 用 union 表达多种错误，并用类型 switch 分类
 - `#optional_ok`
 - Odin 为什么没有异常

@@ -7,7 +7,7 @@
 - `#reverse` 与 `#unroll` 编译期循环指令
 - `switch`：表达式、范围、无表达式、`fallthrough`
 - `defer` 的执行时机、LIFO 顺序与作用域
-- 标签、`break`、`continue`，以及迭代“返回 bool 的过程”
+- 标签、`break`、`continue`，以及自定义 `(value, index, ok)` 迭代器
 
 ## 对应资料
 

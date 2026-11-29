@@ -1,6 +1,6 @@
 ODIN ?= odin
 
-.PHONY: all next list test doctor labs projects clean
+.PHONY: all next list test review stats doctor labs projects clean
 
 all:
 	./koans
@@ -12,6 +12,12 @@ next:
 
 list:
 	./koans list
+
+review:
+	./koans review
+
+stats:
+	./koans stats
 
 doctor:
 	./koans doctor

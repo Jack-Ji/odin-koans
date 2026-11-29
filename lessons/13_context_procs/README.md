@@ -8,6 +8,7 @@
 - 覆盖 `context.allocator` / `context.temp_allocator`
 - `context.user_index` / `context.user_ptr`
 - `#caller_location`、`#procedure` 与 `"contextless"` 调用约定
+- `proc "c"` 没有隐式 context，需要显式 `context = runtime.default_context()`
 
 ## 对应资料
 

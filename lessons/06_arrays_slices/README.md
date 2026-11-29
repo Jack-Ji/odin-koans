@@ -8,6 +8,7 @@
 - `make`、`copy`、`delete`
 - 动态数组 `[dynamic]T` 的 append/reserve/resize/clear/pop/remove
 - 固定容量动态数组 `[dynamic; N]T`
+- 带下标/范围的复合字面量与编译期常量复合字面量
 
 ## 对应资料
 
