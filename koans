@@ -392,6 +392,27 @@ RUN_COMPLETE=0
 RUN_TEST_FILTER=''
 RUN_FILTERED=0
 
+# Odin logs a failed assertion like:
+#   [ERROR] --- [timestamp] [file:line:test()] expected <expr> to be <expected>, got <value>
+# After the blank is hidden, "expected <expr> to be <placeholder>" reads as if
+# the placeholder were the correct answer, and <value> usually *is* the
+# answer. Keep only the source location; keep framework diagnostics that
+# carry no answers (leaks, timeouts) intact.
+redact_test_log() {
+	local log="$1" tmp
+	[[ -s "$log" ]] || return 0
+	tmp="$(mktemp "${log}.redact.XXXXXX")" || return 0
+	if tr -d '\000' <"$log" |
+		sed -E \
+			-e '/^\[ERROR\] --- \[[^]]*\] \[[^]]*\] (Memory failure|Test timed out|`.*` returned without)/!s/^(\[ERROR\] --- \[[^]]*\] \[[^]]*\]).*$/\1/' \
+			-e '/^ - .*(Memory failure|Test timed out|returned without the assertion)/!s/^( - [^\t]*)\t.*$/\1/' \
+			-e 's/[[:space:]]+$//' >"$tmp"; then
+		mv "$tmp" "$log" || rm -f "$tmp"
+	else
+		rm -f "$tmp"
+	fi
+}
+
 run_one() {
 	local lesson="$1"
 	local slug
@@ -423,6 +444,7 @@ run_one() {
 
 	summary="$(grep -aE '^Finished [0-9]+ tests? in ' "$RUN_LOG" | tail -n 1)"
 	RUN_SUMMARY="$summary"
+	redact_test_log "$RUN_LOG"
 
 	if [[ -z "$summary" ]]; then
 		RUN_STATUS='ERROR'
@@ -537,7 +559,11 @@ print_failure_lines() {
 		[[ "$width" -gt "$max" ]] && max="$width"
 	done < <(grep -a '^ - ' "$log" | head -n "$limit")
 	for ((i = 0; i < ${#names[@]}; i++)); do
-		printf '    - %s  %s\n' "$(pad_right "${names[$i]}" "$max")" "${messages[$i]}"
+		if [[ -z "${messages[$i]}" ]]; then
+			printf '    - %s\n' "${names[$i]}"
+		else
+			printf '    - %s  %s\n' "$(pad_right "${names[$i]}" "$max")" "${messages[$i]}"
+		fi
 	done
 }
 
