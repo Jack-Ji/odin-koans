@@ -84,9 +84,9 @@ export PATH=/path/to/Odin:$PATH
 ## 命令
 
 ```sh
-./koans                 # 运行全部章节，显示总进度
+./koans                 # 运行全部章节，只列前 5 个未完成章节并显示总进度
 ./koans next            # 只跑到第一个未完成章节
-./koans 05              # 只运行第 05 章（完整输出）
+./koans 05              # 只运行第 05 章（完整测试日志）
 ./koans list            # 静态列出章节、测试数、空白数
 ./koans review          # 按间隔计划抽取旧题，混合复习
 ./koans stats           # 查看复习阶段与下次到期日

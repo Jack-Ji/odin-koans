@@ -162,6 +162,14 @@ REVIEW_INTERVALS=(1 3 7 21 60 120)
 REVIEW_MAX_CHAPTERS=4
 REVIEW_DEFAULT_COUNT=10
 
+# The full run lists only this many unfinished chapters; the rest are
+# summarised. Completed chapters are not listed at all, so the output stays
+# short and the next chapters to work on are always on screen.
+UNFINISHED_LIST_LIMIT=5
+# "Meditate on" shows only this many blanks at a time; rerun after fixing
+# them to see the next batch.
+BLANK_LIST_LIMIT=5
+
 now_epoch() {
 	date +%s
 }
@@ -572,7 +580,7 @@ show_incomplete_details() {
 
 	if [[ "$RUN_BLANKS" -gt 0 ]]; then
 		printf '\n%sMeditate on:%s\n' "$BOLD" "$RESET"
-		print_blank_lines "$lesson" 10
+		print_blank_lines "$lesson" "$BLANK_LIST_LIMIT"
 	fi
 
 	printf '\nRun just this chapter:\n  ./koans %s\n' "$(lesson_num "$lesson")"
@@ -606,6 +614,7 @@ run_all() {
 	local lesson total_tests=0 total_passed=0 total_blanks=0 completed=0
 	local index=0 incomplete_lesson='' incomplete_log='' incomplete_status=''
 	local incomplete_total=0 incomplete_passed=0 incomplete_failed=0 incomplete_blanks=0 incomplete_summary=''
+	local unfinished=0 unfinished_shown=0
 	local title_width
 	title_width="$(lesson_title_width)"
 
@@ -616,7 +625,13 @@ run_all() {
 	for lesson in "${LESSONS[@]}"; do
 		index=$((index + 1))
 		run_one "$lesson"
-		print_lesson_line "$lesson" "$title_width"
+		if [[ "$RUN_COMPLETE" -eq 0 ]]; then
+			unfinished=$((unfinished + 1))
+			if [[ "$unfinished_shown" -lt "$UNFINISHED_LIST_LIMIT" ]]; then
+				print_lesson_line "$lesson" "$title_width"
+				unfinished_shown=$((unfinished_shown + 1))
+			fi
+		fi
 		[[ "$RUN_COMPLETE" -eq 1 ]] && review_mark_complete "$lesson"
 
 		total_tests=$((total_tests + RUN_TOTAL))
@@ -638,6 +653,11 @@ run_all() {
 			fi
 		fi
 	done
+
+	if [[ "$unfinished" -gt "$unfinished_shown" ]]; then
+		printf '  %s... %d more unfinished chapter(s); run ./koans list to see all%s\n' \
+			"$DIM" "$((unfinished - unfinished_shown))" "$RESET"
+	fi
 
 	if [[ "$stop_on_first" -eq 1 ]]; then
 		if [[ -z "$incomplete_lesson" ]]; then
@@ -686,7 +706,7 @@ run_single() {
 	if [[ "$RUN_COMPLETE" -eq 0 ]]; then
 		if [[ "$RUN_BLANKS" -gt 0 ]]; then
 			printf '\n%sMeditate on:%s\n' "$BOLD" "$RESET"
-			print_blank_lines "$lesson" 100
+			print_blank_lines "$lesson" "$BLANK_LIST_LIMIT"
 		fi
 		if [[ "$RUN_STATUS" == 'ERROR' ]]; then
 			print_vendor_hint "$RUN_LOG"
@@ -783,7 +803,7 @@ run_project() {
 	if [[ "$RUN_COMPLETE" -eq 0 ]]; then
 		if [[ "$RUN_BLANKS" -gt 0 ]]; then
 			printf '\n%sMeditate on:%s\n' "$BOLD" "$RESET"
-			print_blank_lines "$project" 100
+			print_blank_lines "$project" "$BLANK_LIST_LIMIT"
 		fi
 		return 1
 	fi
@@ -1090,7 +1110,7 @@ usage() {
 Odin Koans — learn Odin by fixing failing tests.
 
 Usage:
-  ./koans                 Run every chapter and show progress.
+  ./koans                 Run every chapter; list the first five unfinished ones.
   ./koans next            Run chapters until the first incomplete one.
   ./koans <chapter>       Run one chapter (number, e.g. 01, or directory name).
   ./koans list            List chapters, koan counts, and remaining blanks.
