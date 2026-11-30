@@ -567,6 +567,55 @@ print_failure_lines() {
 	done
 }
 
+# A failed assertion whose source line no longer contains FILL_ME_IN usually
+# means the learner has replaced the placeholder but the answer is still wrong.  Since
+# assertion payloads are redacted, such a line would otherwise vanish from the
+# report once its marker is gone.  Point at it with file:line plus the source
+# line (the learner's own code, not the expected/actual values).
+print_filled_failure_lines() {
+	local lesson="$1" log="$2" limit="${3:-5}"
+	[[ -f "$log" ]] || return 0
+	local entry file line text full total=0 shown=0 header=0
+	local -a entries=()
+	while IFS= read -r entry; do
+		[[ -n "$entry" ]] && entries+=("$entry")
+	done < <(
+		grep -aE '^\[ERROR\] --- ' "$log" 2>/dev/null |
+			grep -avE 'Memory failure|Test timed out|returned without the assertion' |
+			sed -nE 's/^\[ERROR\] --- \[[^]]*\] \[([^]]+)\].*/\1/p' |
+			awk '!seen[$0]++'
+	)
+	for entry in "${entries[@]}"; do
+		if [[ "$entry" =~ ^(.+):([0-9]+):[^:]+$ ]]; then
+			file="${BASH_REMATCH[1]}"
+			line="${BASH_REMATCH[2]}"
+		else
+			continue
+		fi
+		if [[ "$file" == /* ]]; then
+			full="$file"
+		else
+			full="$lesson/$file"
+		fi
+		[[ -f "$full" ]] || continue
+		text="$(sed -n "${line}p" "$full")"
+		[[ -n "$text" && "$text" != *FILL_ME_IN* ]] || continue
+		total=$((total + 1))
+		if [[ "$header" -eq 0 ]]; then
+			printf '\n%sFailing assertions (no FILL_ME_IN):%s\n' "$BOLD" "$RESET"
+			header=1
+		fi
+		if [[ "$total" -le "$limit" ]]; then
+			text="${text#"${text%%[![:space:]]*}"}"
+			printf '    %s:%s  %s\n' "${full#"$ROOT"/}" "$line" "$text"
+			shown=$((shown + 1))
+		fi
+	done
+	if [[ "$total" -gt "$shown" ]]; then
+		printf '    %s\n' "${DIM}... $((total - shown)) more; see the full test log${RESET}"
+	fi
+}
+
 print_vendor_hint() {
 	local log="$1"
 	[[ -f "$log" ]] || return 0
@@ -602,6 +651,7 @@ show_incomplete_details() {
 	if [[ "$RUN_FAILED" -gt 0 ]]; then
 		printf '\n%sFailing koans:%s\n' "$BOLD" "$RESET"
 		print_failure_lines "$log" 8
+		print_filled_failure_lines "$lesson" "$log" "$BLANK_LIST_LIMIT"
 	fi
 
 	if [[ "$RUN_BLANKS" -gt 0 ]]; then
@@ -730,6 +780,7 @@ run_single() {
 	printf '%s\n\n' "$RUN_SUMMARY"
 	tr -d '\000' < "$RUN_LOG"
 	if [[ "$RUN_COMPLETE" -eq 0 ]]; then
+		print_filled_failure_lines "$lesson" "$RUN_LOG" "$BLANK_LIST_LIMIT"
 		if [[ "$RUN_BLANKS" -gt 0 ]]; then
 			printf '\n%sMeditate on:%s\n' "$BOLD" "$RESET"
 			print_blank_lines "$lesson" "$BLANK_LIST_LIMIT"
@@ -827,6 +878,7 @@ run_project() {
 	printf '%s\n\n' "$RUN_SUMMARY"
 	tr -d '\000' < "$RUN_LOG"
 	if [[ "$RUN_COMPLETE" -eq 0 ]]; then
+		print_filled_failure_lines "$project" "$RUN_LOG" "$BLANK_LIST_LIMIT"
 		if [[ "$RUN_BLANKS" -gt 0 ]]; then
 			printf '\n%sMeditate on:%s\n' "$BOLD" "$RESET"
 			print_blank_lines "$project" "$BLANK_LIST_LIMIT"
@@ -971,6 +1023,8 @@ run_review() {
 				printf '        %sbuild/run error; see %s%s\n' "$DIM" "${RUN_LOG#$ROOT/}" "$RESET"
 			else
 				print_failure_lines "$RUN_LOG" 2
+				print_filled_failure_lines "$lesson" "$RUN_LOG" 2
+				printf '\n'
 			fi
 		fi
 	done
