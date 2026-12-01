@@ -142,9 +142,31 @@ count_tests() {
 count_blanks() {
 	grep -Rho --include='*.odin' 'FILL_ME_IN' "$1" 2>/dev/null | wc -l | tr -d ' '
 }
+# Source files in learning order: core koans first, then extension/revisit
+# koans, and the chapter's mixed review last.  Bash expands the glob in sorted
+# order, unlike `grep -R`, whose readdir order differs between directories and
+# can put review_test.odin in front of the lesson files.
+odin_files_in_order() {
+	local dir="$1" file
+	local -a core=() extras=() review=()
+	for file in "$dir"/*.odin; do
+		[[ -e "$file" ]] || continue
+		case "$(basename -- "$file")" in
+			review_test.odin) review+=("$file") ;;
+			*_extras_test.odin) extras+=("$file") ;;
+			*) core+=("$file") ;;
+		esac
+	done
+	for file in "${core[@]}" "${extras[@]}" "${review[@]}"; do
+		printf '%s\n' "$file"
+	done
+}
+
 blank_locations() {
-	local lesson="$1" limit="${2:-10}"
-	grep -Rn --include='*.odin' 'FILL_ME_IN' "$lesson" 2>/dev/null |
+	local lesson="$1" limit="${2:-10}" file
+	while IFS= read -r file; do
+		grep -Hn 'FILL_ME_IN' "$file" 2>/dev/null
+	done < <(odin_files_in_order "$lesson") |
 		sed "s#^$ROOT/##" |
 		head -n "$limit"
 }
@@ -271,8 +293,10 @@ lesson_package() {
 }
 
 lesson_test_names() {
-	local lesson="$1"
-	grep -Rh --include='*.odin' -A1 '^@(test)' "$lesson" 2>/dev/null |
+	local lesson="$1" file
+	while IFS= read -r file; do
+		grep -h -A1 '^@(test)' "$file" 2>/dev/null
+	done < <(odin_files_in_order "$lesson") |
 		sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*) :: proc.*/\1/p'
 }
 
@@ -413,6 +437,38 @@ redact_test_log() {
 	fi
 }
 
+# Odin's test runner sorts tests by name, so test_mixed_review can execute
+# before lesson koans whose names sort later.  The mixed review is the
+# chapter's final checkpoint, so move its log output (assertion locations,
+# memory failures, and the summary entry) after the lesson koans' output.
+reorder_review_last() {
+	local log="$1" tmp
+	[[ -s "$log" ]] || return 0
+	tmp="$(mktemp "${log}.order.XXXXXX")" || return 0
+	if awk '
+		/^\[ERROR\] --- .*\[review_test\.odin:/ { err[++nerr] = $0; in_errors = 1; next }
+		/^\[ERROR\] --- .*test_mixed_review/    { err[++nerr] = $0; in_errors = 1; next }
+		/^ - .*test_mixed_review/               { sum = $0; next }
+		{
+			if (in_errors && $0 !~ /^\[ERROR\]/) {
+				for (i = 1; i <= nerr; i++) print err[i]
+				nerr = 0
+				in_errors = 0
+			}
+			if (sum != "" && $0 !~ /^ - /) { print sum; sum = "" }
+			print
+		}
+		END {
+			for (i = 1; i <= nerr; i++) print err[i]
+			if (sum != "") print sum
+		}
+	' "$log" >"$tmp"; then
+		mv "$tmp" "$log" || rm -f "$tmp"
+	else
+		rm -f "$tmp"
+	fi
+}
+
 run_one() {
 	local lesson="$1"
 	local slug
@@ -445,6 +501,7 @@ run_one() {
 	summary="$(grep -aE '^Finished [0-9]+ tests? in ' "$RUN_LOG" | tail -n 1)"
 	RUN_SUMMARY="$summary"
 	redact_test_log "$RUN_LOG"
+	reorder_review_last "$RUN_LOG"
 
 	if [[ -z "$summary" ]]; then
 		RUN_STATUS='ERROR'
