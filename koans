@@ -632,7 +632,7 @@ print_failure_lines() {
 print_filled_failure_lines() {
 	local lesson="$1" log="$2" limit="${3:-5}"
 	[[ -f "$log" ]] || return 0
-	local entry file line text full total=0 shown=0 header=0
+	local entry file line proc text full total=0 shown=0 header=0
 	local -a entries=()
 	while IFS= read -r entry; do
 		[[ -n "$entry" ]] && entries+=("$entry")
@@ -643,12 +643,17 @@ print_filled_failure_lines() {
 			awk '!seen[$0]++'
 	)
 	for entry in "${entries[@]}"; do
-		if [[ "$entry" =~ ^(.+):([0-9]+):[^:]+$ ]]; then
+		if [[ "$entry" =~ ^(.+):([0-9]+):(.+)$ ]]; then
 			file="${BASH_REMATCH[1]}"
 			line="${BASH_REMATCH[2]}"
+			proc="${BASH_REMATCH[3]}"
 		else
 			continue
 		fi
+		# Only assertions inside @(test) procedures are learner-facing koans.
+		# Helper procedures (e.g. expect_slice) must not be reported as
+		# filled-in failures just because their own source has no FILL_ME_IN.
+		[[ "$proc" == test_* ]] || continue
 		if [[ "$file" == /* ]]; then
 			full="$file"
 		else

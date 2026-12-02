@@ -52,8 +52,9 @@ odin test .
 示例：切片断言
 
 ```odin
-expect_slice :: proc(t: ^testing.T, got: []$T, want: []T) {
-	testing.expectf(t, slice.equal(got, want), "expected %v, got %v", want, got)
+// loc 转发调用点，失败时报告测试中的调用行，而不是这个辅助函数。
+expect_slice :: proc(t: ^testing.T, got: []$T, want: []T, loc := #caller_location) {
+	testing.expectf(t, slice.equal(got, want), "expected %v, got %v", want, got, loc = loc)
 }
 ```
 
