@@ -83,14 +83,14 @@ test_multi_pointers :: proc(t: ^testing.T) {
 	testing.expect_value(t, unbounded[2], 0) // FILL_ME_IN
 }
 
-expect_slice :: proc(t: ^testing.T, got: []$T, want: []T) {
+expect_slice :: proc(t: ^testing.T, got: []$T, want: []T, loc := #caller_location) {
 	if len(got) != len(want) {
-		testing.expectf(t, false, "expected len %d, got len %d (%v)", len(want), len(got), got)
+		testing.expectf(t, false, "expected len %d, got len %d (%v)", len(want), len(got), got, loc = loc)
 		return
 	}
 	for value, i in got {
 		if value != want[i] {
-			testing.expectf(t, false, "expected %v, got %v at index %d", want, got, i)
+			testing.expectf(t, false, "expected %v, got %v at index %d", want, got, i, loc = loc)
 			return
 		}
 	}

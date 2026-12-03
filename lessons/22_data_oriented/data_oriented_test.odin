@@ -5,8 +5,8 @@ import "core:simd"
 import "core:slice"
 import "core:testing"
 
-expect_slice :: proc(t: ^testing.T, got: []$T, want: []T) {
-	testing.expectf(t, slice.equal(got, want), "expected %v, got %v", want, got)
+expect_slice :: proc(t: ^testing.T, got: []$T, want: []T, loc := #caller_location) {
+	testing.expectf(t, slice.equal(got, want), "expected %v, got %v", want, got, loc = loc)
 }
 
 // 公案 1：bit_field 把多个小字段打包到整数后端中，适合标志位、协议头和

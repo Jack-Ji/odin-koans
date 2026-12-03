@@ -8,8 +8,8 @@ import "core:slice"
 import "core:sort"
 import "core:testing"
 
-expect_slice :: proc(t: ^testing.T, got: []$T, want: []T) {
-	testing.expectf(t, slice.equal(got, want), "expected %v, got %v", want, got)
+expect_slice :: proc(t: ^testing.T, got: []$T, want: []T, loc := #caller_location) {
+	testing.expectf(t, slice.equal(got, want), "expected %v, got %v", want, got, loc = loc)
 }
 
 // 公案 1：core:math 的常用函数与常量。三角/对数函数使用弧度；round
